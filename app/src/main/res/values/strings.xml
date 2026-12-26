@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Tailscale Switcher</string>
+    <string name="main_subtitle">Configure two Tailscale accounts for quick 2×1 home-screen switching.</string>
+
+    <string name="service_status_enabled">Accessibility service enabled</string>
+    <string name="service_status_disabled">Accessibility service not enabled</string>
+
+    <string name="account_1_heading">Account 1</string>
+    <string name="account_2_heading">Account 2</string>
+    <string name="label_hint">Widget label (e.g. Personal)</string>
+    <string name="label_hint_2">Widget label (e.g. Work)</string>
+    <string name="match_text_hint">Exact match text in Accounts list (email or tailnet)</string>
+
+    <string name="save_button">Save accounts</string>
+    <string name="open_accessibility_settings">Open Accessibility Settings</string>
+    <string name="widget_tip">Long-press your home screen → Widgets → Tailscale Switcher to place the 2×1 pill switcher.</string>
+
+    <string name="saved_toast">Accounts saved and widget updated</string>
+    <string name="configure_account_first">Set the match text for %1$s first</string>
+    <string name="enable_accessibility_first">Enable Tailscale Switcher in Accessibility Settings</string>
+    <string name="tailscale_not_installed">Official Tailscale app (com.tailscale.ipn) is not installed</string>
+    <string name="switching_to">Switching to %1$s…</string>
+
+    <string name="accessibility_service_label">Tailscale Switcher</string>
+    <string name="accessibility_service_description">Automates tapping Settings, Accounts, and the selected account row inside com.tailscale.ipn when you tap a home-screen widget pill.</string>
+
+    <string name="default_label_1">Personal</string>
+    <string name="default_label_2">Work</string>
+</resources>
