@@ -140,6 +140,114 @@ class TailscaleAccessibilityService : AccessibilityService() {
         }
     }
 
+    private var lastPassiveSyncElapsedMs: Long = 0L
+
+    private fun maybeSyncActiveAccountPassively() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastPassiveSyncElapsedMs < PASSIVE_SYNC_COOLDOWN_MS) return
+        lastPassiveSyncElapsedMs = now
+
+        val slot1Match = SwitcherPrefs.getSlot(this, 1).matchText.lowercase()
+        val slot2Match = SwitcherPrefs.getSlot(this, 2).matchText.lowercase()
+        if (slot1Match.isBlank() && slot2Match.isBlank()) return
+
+        val root = rootInActiveWindow ?: return
+        if (root.packageName?.toString() != SwitcherPrefs.TAILSCALE_PACKAGE) return
+
+        val nodes = collectNodes(root)
+        if (nodes.isEmpty()) return
+
+        val screenHeight = resources.displayMetrics.heightPixels
+        val detectedSlot = when (detectScreen(nodes, screenHeight)) {
+            Screen.ACCOUNTS -> detectSelectedAccountSlot(nodes, screenHeight, slot1Match, slot2Match)
+            Screen.SETTINGS -> detectSettingsAccountSlot(nodes, screenHeight, slot1Match, slot2Match)
+            Screen.MAIN -> detectMainHeaderAccountSlot(nodes, screenHeight, slot1Match, slot2Match)
+            Screen.SUB_SETTINGS -> null
+        } ?: return
+
+        if (detectedSlot != SwitcherPrefs.getActiveSlot(this)) {
+            Log.d(TAG, "Passive sync updated active slot to $detectedSlot")
+            SwitcherPrefs.setActiveSlot(this, detectedSlot)
+            TailscaleWidgetProvider.updateAllWidgets(this)
+        }
+    }
+
+    private fun detectSelectedAccountSlot(
+        nodes: List<AccessibilityNodeInfo>,
+        screenHeight: Int,
+        slot1Match: String,
+        slot2Match: String,
+    ): Int? {
+        val topHeaderLimit = (screenHeight * 0.18f).toInt()
+        val headerNode = nodes.firstOrNull { node ->
+            equalsIgnoreCase(node.text, "Accounts") && boundsOf(node).top < topHeaderLimit
+        }
+        val minRowCenterY = headerNode?.let { boundsOf(it).bottom }
+            ?: (screenHeight * 0.08f).toInt()
+
+        val selectedNodes = nodes.filter { node ->
+            boundsOf(node).centerY() > minRowCenterY &&
+                !isReservedAccountAction(node.text) &&
+                hasSelectedAncestorOrSelf(node)
+        }
+        return matchUniqueSlot(selectedNodes, slot1Match, slot2Match)
+    }
+
+    private fun detectSettingsAccountSlot(
+        nodes: List<AccessibilityNodeInfo>,
+        screenHeight: Int,
+        slot1Match: String,
+        slot2Match: String,
+    ): Int? {
+        val topHeaderLimit = (screenHeight * 0.18f).toInt()
+        val settingsHeader = nodes.firstOrNull { node ->
+            equalsIgnoreCase(node.text, "Settings") && boundsOf(node).top < topHeaderLimit
+        }
+        val headerBottom = settingsHeader?.let { boundsOf(it).bottom }
+            ?: (screenHeight * 0.08f).toInt()
+        val firstNonAccountSectionTop = nodes
+            .filter { boundsOf(it).centerY() > headerBottom && isNonAccountSettingsTitle(it.text) }
+            .minOfOrNull { boundsOf(it).top }
+            ?: (screenHeight * 0.45f).toInt()
+
+        val userRowNodes = nodes.filter { node ->
+            val bounds = boundsOf(node)
+            bounds.centerY() > headerBottom && bounds.top < firstNonAccountSectionTop
+        }
+        return matchUniqueSlot(userRowNodes, slot1Match, slot2Match)
+    }
+
+    private fun detectMainHeaderAccountSlot(
+        nodes: List<AccessibilityNodeInfo>,
+        screenHeight: Int,
+        slot1Match: String,
+        slot2Match: String,
+    ): Int? {
+        val headerBottom = (screenHeight * 0.25f).toInt()
+        val headerNodes = nodes.filter { boundsOf(it).top in 0..headerBottom }
+        return matchUniqueSlot(headerNodes, slot1Match, slot2Match)
+    }
+
+    private fun matchUniqueSlot(
+        nodes: List<AccessibilityNodeInfo>,
+        slot1Match: String,
+        slot2Match: String,
+    ): Int? {
+        val matches1 = slot1Match.isNotBlank() && nodes.any { nodeMatches(it, slot1Match) }
+        val matches2 = slot2Match.isNotBlank() && nodes.any { nodeMatches(it, slot2Match) }
+        return when {
+            matches1 && !matches2 -> 1
+            matches2 && !matches1 -> 2
+            else -> null
+        }
+    }
+
+    private fun nodeMatches(node: AccessibilityNodeInfo, queryLower: String): Boolean {
+        val text = node.text?.toString()?.lowercase().orEmpty()
+        val desc = node.contentDescription?.toString()?.lowercase().orEmpty()
+        return text.contains(queryLower) || desc.contains(queryLower)
+    }
+
     private enum class Screen {
         MAIN,
         SETTINGS,
@@ -461,6 +569,7 @@ class TailscaleAccessibilityService : AccessibilityService() {
         private const val POLL_INTERVAL_MS = 250L
         private const val ACTION_COOLDOWN_MS = 450L
         private const val HOME_DELAY_MS = 450L
+        private const val PASSIVE_SYNC_COOLDOWN_MS = 750L
         private const val MAX_NODES = 300
 
         private val SUB_SETTINGS_TITLES = setOf(
