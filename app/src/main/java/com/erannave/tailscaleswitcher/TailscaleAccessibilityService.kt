@@ -1,11 +1,11 @@
 package com.erannave.tailscaleswitcher
 
 import android.accessibilityservice.AccessibilityService
-import android.content.Context
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import java.lang.ref.WeakReference
@@ -16,6 +16,7 @@ class TailscaleAccessibilityService : AccessibilityService() {
 
     private val timeoutRunnable = Runnable {
         if (SwitchState.isActive()) {
+            Log.d(TAG, "Fail-safe 8s timeout reached; resetting state")
             cancelScheduledWork()
             SwitchState.clear()
         }
@@ -123,9 +124,18 @@ class TailscaleAccessibilityService : AccessibilityService() {
         val screenWidth = resources.displayMetrics.widthPixels
         val screenHeight = resources.displayMetrics.heightPixels
 
-        when (detectScreen(nodes, screenHeight)) {
+        val screen = detectScreen(nodes, screenHeight)
+        Log.d(TAG, "Screen=$screen, nodes=${nodes.size}, target='$targetMatch'")
+
+        when (screen) {
             Screen.ACCOUNTS -> handleAccountsScreen(nodes, targetMatch, screenHeight)
             Screen.SETTINGS -> handleSettingsScreen(nodes, screenWidth, screenHeight)
+            Screen.SUB_SETTINGS -> {
+                // If Tailscale opened on a sub-page like "DNS settings", step back to Settings.
+                if (performGlobalAction(GLOBAL_ACTION_BACK)) {
+                    SwitchState.lastActionElapsedMs = now
+                }
+            }
             Screen.MAIN -> handleMainScreen(nodes, screenWidth, screenHeight)
         }
     }
@@ -134,30 +144,28 @@ class TailscaleAccessibilityService : AccessibilityService() {
         MAIN,
         SETTINGS,
         ACCOUNTS,
+        SUB_SETTINGS,
     }
 
     private fun detectScreen(nodes: List<AccessibilityNodeInfo>, screenHeight: Int): Screen {
-        val topBandBottom = (screenHeight * 0.18f).toInt()
-        val hasAccountsHeader = nodes.any { node ->
-            equalsIgnoreCase(node.text, "Accounts") && boundsOf(node).top < topBandBottom
-        }
-        val hasSettingsHeader = nodes.any { node ->
-            equalsIgnoreCase(node.text, "Settings") && boundsOf(node).top < topBandBottom
-        }
+        val topHeaderLimit = (screenHeight * 0.18f).toInt()
+        val headerTexts = nodes
+            .filter { boundsOf(it).top in 0 until topHeaderLimit }
+            .mapNotNull { it.text?.toString()?.trim()?.lowercase() }
+            .filter { it.isNotEmpty() }
+
+        val hasAccountsHeader = headerTexts.any { it == "accounts" }
+        val hasSettingsHeader = headerTexts.any { it == "settings" }
+        val hasSubSettingsHeader = headerTexts.any { it in SUB_SETTINGS_TITLES }
         val hasAccountsFooterItem = nodes.any { node ->
             equalsIgnoreCase(node.text, "Add account") ||
                 equalsIgnoreCase(node.text, "Reauthenticate")
         }
-        val hasSettingsBodyItem = nodes.any { node ->
-            equalsIgnoreCase(node.text, "DNS settings") ||
-                equalsIgnoreCase(node.text, "Split tunneling") ||
-                equalsIgnoreCase(node.text, "Permissions")
-        }
 
         return when {
-            hasAccountsHeader && !hasSettingsBodyItem -> Screen.ACCOUNTS
-            hasAccountsFooterItem -> Screen.ACCOUNTS
-            hasSettingsHeader || hasSettingsBodyItem -> Screen.SETTINGS
+            hasAccountsHeader || hasAccountsFooterItem -> Screen.ACCOUNTS
+            hasSubSettingsHeader -> Screen.SUB_SETTINGS
+            hasSettingsHeader -> Screen.SETTINGS
             else -> Screen.MAIN
         }
     }
@@ -167,36 +175,41 @@ class TailscaleAccessibilityService : AccessibilityService() {
         targetMatch: String,
         screenHeight: Int,
     ) {
-        val headerBottom = (screenHeight * 0.15f).toInt()
+        val topHeaderLimit = (screenHeight * 0.18f).toInt()
+        val headerNode = nodes.firstOrNull { node ->
+            equalsIgnoreCase(node.text, "Accounts") && boundsOf(node).top < topHeaderLimit
+        }
+        // Use the actual header bottom so the very first account row is never skipped.
+        val minRowCenterY = headerNode?.let { boundsOf(it).bottom }
+            ?: (screenHeight * 0.08f).toInt()
+
         val matchLower = targetMatch.lowercase()
 
+        val candidateNodes = nodes.filter { node ->
+            val bounds = boundsOf(node)
+            bounds.centerY() > minRowCenterY && !isReservedAccountAction(node.text)
+        }
+
         // Prefer exact match on text or contentDescription, then fall back to substring match.
-        val exactMatch = nodes.firstOrNull { node ->
-            val bounds = boundsOf(node)
-            bounds.top >= headerBottom &&
-                !isReservedAccountAction(node.text) &&
-                (equalsIgnoreCase(node.text, targetMatch) ||
-                    equalsIgnoreCase(node.contentDescription, targetMatch))
-        }
+        val matchedNode = candidateNodes.firstOrNull { node ->
+            equalsIgnoreCase(node.text, targetMatch) ||
+                equalsIgnoreCase(node.contentDescription, targetMatch)
+        } ?: candidateNodes.firstOrNull { node ->
+            node.text?.toString()?.lowercase()?.contains(matchLower) == true ||
+                node.contentDescription?.toString()?.lowercase()?.contains(matchLower) == true
+        } ?: return
 
-        val partialMatch = exactMatch ?: nodes.firstOrNull { node ->
-            val bounds = boundsOf(node)
-            bounds.top >= headerBottom &&
-                !isReservedAccountAction(node.text) &&
-                (node.text?.toString()?.lowercase()?.contains(matchLower) == true ||
-                    node.contentDescription?.toString()?.lowercase()?.contains(matchLower) == true)
-        }
-
-        val matchedNode = partialMatch ?: return
-        val clickable = findClickableAncestorOrSelf(matchedNode)
-
-        // If already active/selected in Tailscale's UserSwitcherView, finish and go home cleanly.
-        if (matchedNode.isSelected || clickable?.isSelected == true) {
+        // In Tailscale's UserSwitcherView, the current user sets semantics { selected = true }
+        // on the row container with no onClick handler.
+        if (hasSelectedAncestorOrSelf(matchedNode)) {
+            Log.d(TAG, "Target account already selected; returning home")
             completeSwitchAndGoHome()
             return
         }
 
+        val clickable = findClickableAncestorOrSelf(matchedNode)
         if (clickable != null && clickable.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            Log.d(TAG, "Clicked target account row")
             completeSwitchAndGoHome()
         }
     }
@@ -206,27 +219,47 @@ class TailscaleAccessibilityService : AccessibilityService() {
         screenWidth: Int,
         screenHeight: Int,
     ) {
-        val topBandBottom = (screenHeight * 0.14f).toInt()
-        val upperBodyBottom = (screenHeight * 0.45f).toInt()
+        val topHeaderLimit = (screenHeight * 0.18f).toInt()
+        val settingsHeader = nodes.firstOrNull { node ->
+            equalsIgnoreCase(node.text, "Settings") && boundsOf(node).top < topHeaderLimit
+        }
+
+        // Measure the real top bar bottom dynamically instead of guessing a screen percentage.
+        val headerBottom = settingsHeader?.let { boundsOf(it).bottom }
+            ?: (screenHeight * 0.08f).toInt()
+
+        // Find the top of "DNS settings" (or "Split tunneling") so we never click it or below it.
+        val firstNonAccountSectionTop = nodes
+            .filter { node ->
+                val bounds = boundsOf(node)
+                bounds.centerY() > headerBottom && isNonAccountSettingsTitle(node.text)
+            }
+            .minOfOrNull { boundsOf(it).top }
+            ?: (screenHeight * 0.45f).toInt()
 
         // 1. Literal "Accounts" row (when logged out or on Tailscale builds that label it explicitly).
         val accountsRow = nodes.firstOrNull { node ->
-            equalsIgnoreCase(node.text, "Accounts") ||
-                equalsIgnoreCase(node.contentDescription, "Accounts")
+            boundsOf(node).centerY() > headerBottom &&
+                (equalsIgnoreCase(node.text, "Accounts") ||
+                    equalsIgnoreCase(node.contentDescription, "Accounts"))
         }
         if (accountsRow != null && clickNodeOrAncestor(accountsRow)) {
+            Log.d(TAG, "Clicked literal Accounts row")
             SwitchState.lastActionElapsedMs = SystemClock.elapsedRealtime()
             return
         }
 
-        // 2. Current Play Store Tailscale shows the logged-in account row (email/tailnet) at the top of Settings.
-        val slot1Match = SwitcherPrefs.getSlot(this, 1).matchText
-        val slot2Match = SwitcherPrefs.getSlot(this, 2).matchText
-        val configuredMatches = listOf(slot1Match, slot2Match).filter { it.isNotBlank() }
+        // 2. Current Play Store Tailscale shows the logged-in UserView row directly under Settings.
+        val configuredMatches = listOf(
+            SwitcherPrefs.getSlot(this, 1).matchText,
+            SwitcherPrefs.getSlot(this, 2).matchText,
+        ).filter { it.isNotBlank() }
 
         val userRowByText = nodes.firstOrNull { node ->
             val bounds = boundsOf(node)
-            if (bounds.top < topBandBottom || bounds.top > upperBodyBottom) return@firstOrNull false
+            if (bounds.centerY() <= headerBottom || bounds.top >= firstNonAccountSectionTop) {
+                return@firstOrNull false
+            }
             val text = node.text?.toString()?.lowercase().orEmpty()
             val desc = node.contentDescription?.toString()?.lowercase().orEmpty()
             configuredMatches.any { match ->
@@ -235,22 +268,31 @@ class TailscaleAccessibilityService : AccessibilityService() {
             }
         }
         if (userRowByText != null && clickNodeOrAncestor(userRowByText)) {
+            Log.d(TAG, "Clicked UserView row matched by configured account text")
             SwitchState.lastActionElapsedMs = SystemClock.elapsedRealtime()
             return
         }
 
-        // 3. Fallback: first wide clickable row directly below the Settings header.
+        // 3. Fallback: first wide clickable row strictly between the Settings header
+        // and "DNS settings" / other non-account rows.
         val fallbackRow = nodes
             .filter { node ->
                 val bounds = boundsOf(node)
-                isActionClickable(node) &&
-                    bounds.top >= topBandBottom &&
-                    bounds.bottom <= upperBodyBottom &&
-                    bounds.width() >= (screenWidth * 0.5f).toInt()
+                val className = node.className?.toString().orEmpty()
+                val isSwitch = className.contains("Switch", ignoreCase = true) ||
+                    className.contains("CompoundButton", ignoreCase = true)
+                !isSwitch &&
+                    isActionClickable(node) &&
+                    bounds.top >= headerBottom - 16 &&
+                    bounds.centerY() > headerBottom &&
+                    bounds.bottom <= firstNonAccountSectionTop + 12 &&
+                    bounds.width() >= (screenWidth * 0.5f).toInt() &&
+                    !subtreeContainsNonAccountSettingsRow(node)
             }
             .minByOrNull { boundsOf(it).top }
 
         if (fallbackRow != null && fallbackRow.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            Log.d(TAG, "Clicked fallback UserView row in Settings")
             SwitchState.lastActionElapsedMs = SystemClock.elapsedRealtime()
         }
     }
@@ -271,6 +313,7 @@ class TailscaleAccessibilityService : AccessibilityService() {
             isSettingsLabel(desc) || isSettingsLabel(text)
         }
         if (settingsNode != null && clickNodeOrAncestor(settingsNode)) {
+            Log.d(TAG, "Clicked Settings icon by label")
             SwitchState.lastActionElapsedMs = SystemClock.elapsedRealtime()
             return
         }
@@ -296,6 +339,7 @@ class TailscaleAccessibilityService : AccessibilityService() {
             .maxByOrNull { boundsOf(it).right }
 
         if (avatarNode != null && avatarNode.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            Log.d(TAG, "Clicked top-right Avatar fallback")
             SwitchState.lastActionElapsedMs = SystemClock.elapsedRealtime()
         }
     }
@@ -329,16 +373,44 @@ class TailscaleAccessibilityService : AccessibilityService() {
         return null
     }
 
+    private fun hasSelectedAncestorOrSelf(
+        startNode: AccessibilityNodeInfo,
+        maxDepth: Int = 8,
+    ): Boolean {
+        var current: AccessibilityNodeInfo? = startNode
+        var depth = 0
+        while (current != null && depth <= maxDepth) {
+            if (current.isSelected) {
+                return true
+            }
+            current = current.parent
+            depth++
+        }
+        return false
+    }
+
     private fun isActionClickable(node: AccessibilityNodeInfo): Boolean {
         if (node.isClickable) return true
         return node.actionList.any { it.id == AccessibilityNodeInfo.ACTION_CLICK }
     }
 
-    private fun collectNodes(root: AccessibilityNodeInfo): List<AccessibilityNodeInfo> {
+    private fun subtreeContainsNonAccountSettingsRow(root: AccessibilityNodeInfo): Boolean {
+        val subtree = collectNodes(root, maxNodes = 20)
+        return subtree.any { node ->
+            val t = node.text?.toString()?.trim()?.lowercase().orEmpty()
+            t in NON_ACCOUNT_SETTINGS_KEYWORDS ||
+                NON_ACCOUNT_SETTINGS_KEYWORDS.any { keyword -> t.contains(keyword) }
+        }
+    }
+
+    private fun collectNodes(
+        root: AccessibilityNodeInfo,
+        maxNodes: Int = MAX_NODES,
+    ): List<AccessibilityNodeInfo> {
         val result = ArrayList<AccessibilityNodeInfo>(64)
         val stack = ArrayDeque<AccessibilityNodeInfo>()
         stack.add(root)
-        while (stack.isNotEmpty() && result.size < MAX_NODES) {
+        while (stack.isNotEmpty() && result.size < maxNodes) {
             val node = stack.removeLast()
             result.add(node)
             val childCount = node.childCount
@@ -368,6 +440,12 @@ class TailscaleAccessibilityService : AccessibilityService() {
             label.equals("Open settings", ignoreCase = true)
     }
 
+    private fun isNonAccountSettingsTitle(label: CharSequence?): Boolean {
+        val t = label?.toString()?.trim()?.lowercase().orEmpty()
+        if (t.isEmpty()) return false
+        return NON_ACCOUNT_SETTINGS_KEYWORDS.any { keyword -> t.contains(keyword) }
+    }
+
     private fun isReservedAccountAction(label: CharSequence?): Boolean {
         val text = label?.toString()?.trim().orEmpty()
         return text.equals("Accounts", ignoreCase = true) ||
@@ -378,16 +456,44 @@ class TailscaleAccessibilityService : AccessibilityService() {
     }
 
     companion object {
+        private const val TAG = "TailscaleSwitcher"
         private const val INITIAL_DELAY_MS = 200L
         private const val POLL_INTERVAL_MS = 250L
-        private const val ACTION_COOLDOWN_MS = 350L
+        private const val ACTION_COOLDOWN_MS = 450L
         private const val HOME_DELAY_MS = 450L
         private const val MAX_NODES = 300
+
+        private val SUB_SETTINGS_TITLES = setOf(
+            "dns settings",
+            "split tunneling",
+            "app-based split tunneling",
+            "tailnet lock",
+            "subnet routing",
+            "permissions",
+            "bug report",
+            "about",
+            "about tailscale",
+        )
+
+        private val NON_ACCOUNT_SETTINGS_KEYWORDS = listOf(
+            "dns settings",
+            "using tailscale dns",
+            "not using tailscale dns",
+            "split tunneling",
+            "tailnet lock",
+            "subnet routing",
+            "client remote logging",
+            "permissions",
+            "bug report",
+            "about",
+            "admin console",
+            "managed by",
+        )
 
         @Volatile
         private var instanceRef: WeakReference<TailscaleAccessibilityService>? = null
 
-        fun requestSwitch(context: Context, slot: Int, matchText: String) {
+        fun requestSwitch(context: android.content.Context, slot: Int, matchText: String) {
             SwitchState.start(slot, matchText)
             val service = instanceRef?.get()
             if (service != null) {
