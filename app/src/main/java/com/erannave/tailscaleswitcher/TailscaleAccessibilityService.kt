@@ -41,6 +41,7 @@ class TailscaleAccessibilityService : AccessibilityService() {
 
     private val goHomeRunnable = Runnable {
         if (SwitchState.phase == SwitchState.Phase.RETURNING_HOME) {
+            TailscaleVpnController.connect(this)
             performGlobalAction(GLOBAL_ACTION_HOME)
         }
         cancelScheduledWork()
@@ -158,18 +159,50 @@ class TailscaleAccessibilityService : AccessibilityService() {
         if (nodes.isEmpty()) return
 
         val screenHeight = resources.displayMetrics.heightPixels
-        val detectedSlot = when (detectScreen(nodes, screenHeight)) {
+        val screen = detectScreen(nodes, screenHeight)
+        var changed = false
+
+        val detectedSlot = when (screen) {
             Screen.ACCOUNTS -> detectSelectedAccountSlot(nodes, screenHeight, slot1Match, slot2Match)
             Screen.SETTINGS -> detectSettingsAccountSlot(nodes, screenHeight, slot1Match, slot2Match)
             Screen.MAIN -> detectMainHeaderAccountSlot(nodes, screenHeight, slot1Match, slot2Match)
             Screen.SUB_SETTINGS -> null
-        } ?: return
+        }
 
-        if (detectedSlot != SwitcherPrefs.getActiveSlot(this)) {
+        if (detectedSlot != null && detectedSlot != SwitcherPrefs.getActiveSlot(this)) {
             Log.d(TAG, "Passive sync updated active slot to $detectedSlot")
             SwitcherPrefs.setActiveSlot(this, detectedSlot)
+            changed = true
+        }
+
+        if (screen == Screen.MAIN) {
+            val detectedVpnOn = detectMainHeaderVpnState(nodes, screenHeight)
+            if (detectedVpnOn != null && detectedVpnOn != SwitcherPrefs.isVpnOn(this)) {
+                Log.d(TAG, "Passive sync updated VPN state to $detectedVpnOn")
+                SwitcherPrefs.setVpnOn(this, detectedVpnOn)
+                changed = true
+            }
+        }
+
+        if (changed) {
             TailscaleWidgetProvider.updateAllWidgets(this)
         }
+    }
+
+    private fun detectMainHeaderVpnState(
+        nodes: List<AccessibilityNodeInfo>,
+        screenHeight: Int,
+    ): Boolean? {
+        val headerBottom = (screenHeight * 0.25f).toInt()
+        val switchNode = nodes.firstOrNull { node ->
+            val bounds = boundsOf(node)
+            val className = node.className?.toString().orEmpty()
+            bounds.top in 0..headerBottom &&
+                node.isCheckable &&
+                (className.contains("Switch", ignoreCase = true) ||
+                    className.contains("CompoundButton", ignoreCase = true))
+        }
+        return switchNode?.isChecked
     }
 
     private fun detectSelectedAccountSlot(
@@ -454,6 +487,7 @@ class TailscaleAccessibilityService : AccessibilityService() {
 
     private fun completeSwitchAndGoHome() {
         SwitcherPrefs.setActiveSlot(this, SwitchState.targetSlot)
+        SwitcherPrefs.setVpnOn(this, true)
         TailscaleWidgetProvider.updateAllWidgets(this)
         SwitchState.markReturningHome()
         handler.removeCallbacks(pollRunnable)

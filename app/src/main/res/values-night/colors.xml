@@ -23,4 +23,9 @@
     <color name="widget_pill_inactive">#00000000</color>
     <color name="widget_text_active">#FFFFFF</color>
     <color name="widget_text_inactive">#CBD5E1</color>
+    <color name="widget_off_active_start">#F87171</color>
+    <color name="widget_off_active_end">#DC2626</color>
+    <color name="widget_off_inactive">#1AFFFFFF</color>
+    <color name="widget_off_icon_active">#FFFFFF</color>
+    <color name="widget_off_icon_inactive">#94A3B8</color>
 </resources>

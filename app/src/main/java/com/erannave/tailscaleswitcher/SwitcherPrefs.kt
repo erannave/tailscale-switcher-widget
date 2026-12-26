@@ -19,6 +19,7 @@ object SwitcherPrefs {
     private const val KEY_LABEL_2 = "account_2_label"
     private const val KEY_MATCH_2 = "account_2_match"
     private const val KEY_ACTIVE_SLOT = "active_slot"
+    private const val KEY_VPN_ON = "vpn_on"
 
     const val DEFAULT_LABEL_1 = "Personal"
     const val DEFAULT_LABEL_2 = "Work"
@@ -69,6 +70,14 @@ object SwitcherPrefs {
     fun setActiveSlot(context: Context, slot: Int) {
         val normalized = if (slot == 2) 2 else 1
         prefs(context).edit().putInt(KEY_ACTIVE_SLOT, normalized).apply()
+    }
+
+    fun isVpnOn(context: Context): Boolean {
+        return prefs(context).getBoolean(KEY_VPN_ON, true)
+    }
+
+    fun setVpnOn(context: Context, isOn: Boolean) {
+        prefs(context).edit().putBoolean(KEY_VPN_ON, isOn).apply()
     }
 
     fun isAccessibilityServiceEnabled(context: Context): Boolean {

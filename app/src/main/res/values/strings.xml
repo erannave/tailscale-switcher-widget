@@ -21,6 +21,9 @@
     <string name="enable_accessibility_first">Enable Tailscale Switcher in Accessibility Settings</string>
     <string name="tailscale_not_installed">Official Tailscale app (com.tailscale.ipn) is not installed</string>
     <string name="switching_to">Switching to %1$s…</string>
+    <string name="turning_on">Turning on %1$s…</string>
+    <string name="tailscale_turned_off">Tailscale turned off</string>
+    <string name="turn_off_tailscale_desc">Turn off Tailscale</string>
 
     <string name="accessibility_service_label">Tailscale Switcher</string>
     <string name="accessibility_service_description">Automates tapping Settings, Accounts, and the selected account row inside com.tailscale.ipn when you tap a home-screen widget pill.</string>

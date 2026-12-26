@@ -19,8 +19,8 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:autoSizeMaxTextSize="13sp"
-            android:autoSizeMinTextSize="9.5sp"
+            android:autoSizeMaxTextSize="12.5sp"
+            android:autoSizeMinTextSize="8.5sp"
             android:autoSizeStepGranularity="0.5sp"
             android:autoSizeTextType="uniform"
             android:background="@drawable/widget_pill_active"
@@ -29,11 +29,11 @@
             android:gravity="center"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:paddingStart="6dp"
-            android:paddingEnd="6dp"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
             android:text="@string/default_label_1"
             android:textColor="@color/widget_text_active"
-            android:textSize="12.5sp" />
+            android:textSize="12sp" />
 
         <TextView
             android:id="@+id/pillAccount2"
@@ -41,8 +41,8 @@
             android:layout_height="match_parent"
             android:layout_marginStart="2dp"
             android:layout_weight="1"
-            android:autoSizeMaxTextSize="13sp"
-            android:autoSizeMinTextSize="9.5sp"
+            android:autoSizeMaxTextSize="12.5sp"
+            android:autoSizeMinTextSize="8.5sp"
             android:autoSizeStepGranularity="0.5sp"
             android:autoSizeTextType="uniform"
             android:background="@drawable/widget_pill_inactive"
@@ -51,11 +51,22 @@
             android:gravity="center"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:paddingStart="6dp"
-            android:paddingEnd="6dp"
+            android:paddingStart="4dp"
+            android:paddingEnd="4dp"
             android:text="@string/default_label_2"
             android:textColor="@color/widget_text_inactive"
-            android:textSize="12.5sp" />
+            android:textSize="12sp" />
+
+        <ImageView
+            android:id="@+id/btnPowerOff"
+            android:layout_width="40dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/widget_pill_off_inactive"
+            android:contentDescription="@string/turn_off_tailscale_desc"
+            android:padding="11dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_power" />
 
     </LinearLayout>
 </FrameLayout>

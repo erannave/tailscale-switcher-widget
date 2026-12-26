@@ -26,10 +26,35 @@ class TailscaleWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        if (intent.action != ACTION_SWITCH_ACCOUNT) return
+        when (intent.action) {
+            ACTION_SWITCH_ACCOUNT -> {
+                val slot = intent.getIntExtra(EXTRA_SLOT, 1).let { if (it == 2) 2 else 1 }
+                handleSwitchTap(context, slot)
+            }
+            ACTION_TURN_OFF -> handleTurnOffTap(context)
+        }
+    }
 
-        val slot = intent.getIntExtra(EXTRA_SLOT, 1).let { if (it == 2) 2 else 1 }
-        handleSwitchTap(context, slot)
+    private fun handleTurnOffTap(context: Context) {
+        if (!TailscaleVpnController.isTailscaleInstalled(context)) {
+            Toast.makeText(
+                context,
+                context.getString(R.string.tailscale_not_installed),
+                Toast.LENGTH_LONG,
+            ).show()
+            return
+        }
+
+        // Stop any in-progress accessibility switch and disconnect silently in the background.
+        SwitchState.clear()
+        TailscaleVpnController.disconnect(context)
+        SwitcherPrefs.setVpnOn(context, false)
+        updateAllWidgets(context)
+        Toast.makeText(
+            context,
+            context.getString(R.string.tailscale_turned_off),
+            Toast.LENGTH_SHORT,
+        ).show()
     }
 
     private fun handleSwitchTap(context: Context, slot: Int) {
@@ -47,6 +72,31 @@ class TailscaleWidgetProvider : AppWidgetProvider() {
             return
         }
 
+        if (!TailscaleVpnController.isTailscaleInstalled(context)) {
+            Toast.makeText(
+                context,
+                context.getString(R.string.tailscale_not_installed),
+                Toast.LENGTH_LONG,
+            ).show()
+            return
+        }
+
+        // Fast silent path: if Tailscale is currently OFF and the user taps the last-active
+        // account pill, reconnect directly in the background without opening any UI.
+        val wasVpnOn = SwitcherPrefs.isVpnOn(context)
+        val currentSlot = SwitcherPrefs.getActiveSlot(context)
+        if (!wasVpnOn && slot == currentSlot) {
+            TailscaleVpnController.connect(context)
+            SwitcherPrefs.setVpnOn(context, true)
+            updateAllWidgets(context)
+            Toast.makeText(
+                context,
+                context.getString(R.string.turning_on, account.label),
+                Toast.LENGTH_SHORT,
+            ).show()
+            return
+        }
+
         if (!SwitcherPrefs.isAccessibilityServiceEnabled(context)) {
             Toast.makeText(
                 context,
@@ -60,15 +110,7 @@ class TailscaleWidgetProvider : AppWidgetProvider() {
             return
         }
 
-        val launchIntent = buildTailscaleLaunchIntent(context)
-        if (launchIntent == null) {
-            Toast.makeText(
-                context,
-                context.getString(R.string.tailscale_not_installed),
-                Toast.LENGTH_LONG,
-            ).show()
-            return
-        }
+        val launchIntent = buildTailscaleLaunchIntent(context) ?: return
 
         // Start switch state machine & 8-second fail-safe timer before bringing Tailscale to front.
         TailscaleAccessibilityService.requestSwitch(context, slot, account.matchText)
@@ -100,7 +142,9 @@ class TailscaleWidgetProvider : AppWidgetProvider() {
 
     companion object {
         const val ACTION_SWITCH_ACCOUNT = "com.erannave.tailscaleswitcher.ACTION_SWITCH_ACCOUNT"
+        const val ACTION_TURN_OFF = "com.erannave.tailscaleswitcher.ACTION_TURN_OFF"
         const val EXTRA_SLOT = "extra_slot"
+        private const val REQUEST_CODE_OFF = 99
 
         fun updateAllWidgets(context: Context) {
             val manager = AppWidgetManager.getInstance(context)
@@ -118,15 +162,18 @@ class TailscaleWidgetProvider : AppWidgetProvider() {
             val slot1 = SwitcherPrefs.getSlot(context, 1)
             val slot2 = SwitcherPrefs.getSlot(context, 2)
             val activeSlot = SwitcherPrefs.getActiveSlot(context)
+            val isVpnOn = SwitcherPrefs.isVpnOn(context)
 
             val activeTextColor = ContextCompat.getColor(context, R.color.widget_text_active)
             val inactiveTextColor = ContextCompat.getColor(context, R.color.widget_text_inactive)
+            val offIconActive = ContextCompat.getColor(context, R.color.widget_off_icon_active)
+            val offIconInactive = ContextCompat.getColor(context, R.color.widget_off_icon_inactive)
 
             return RemoteViews(context.packageName, R.layout.widget_tailscale_switcher).apply {
                 setTextViewText(R.id.pillAccount1, slot1.label)
                 setTextViewText(R.id.pillAccount2, slot2.label)
 
-                val slot1Active = activeSlot == 1
+                val slot1Active = isVpnOn && activeSlot == 1
                 setInt(
                     R.id.pillAccount1,
                     "setBackgroundResource",
@@ -137,7 +184,7 @@ class TailscaleWidgetProvider : AppWidgetProvider() {
                     if (slot1Active) activeTextColor else inactiveTextColor,
                 )
 
-                val slot2Active = activeSlot == 2
+                val slot2Active = isVpnOn && activeSlot == 2
                 setInt(
                     R.id.pillAccount2,
                     "setBackgroundResource",
@@ -148,8 +195,21 @@ class TailscaleWidgetProvider : AppWidgetProvider() {
                     if (slot2Active) activeTextColor else inactiveTextColor,
                 )
 
+                val offActive = !isVpnOn
+                setInt(
+                    R.id.btnPowerOff,
+                    "setBackgroundResource",
+                    if (offActive) R.drawable.widget_pill_off_active else R.drawable.widget_pill_off_inactive,
+                )
+                setInt(
+                    R.id.btnPowerOff,
+                    "setColorFilter",
+                    if (offActive) offIconActive else offIconInactive,
+                )
+
                 setOnClickPendingIntent(R.id.pillAccount1, buildSwitchPendingIntent(context, 1))
                 setOnClickPendingIntent(R.id.pillAccount2, buildSwitchPendingIntent(context, 2))
+                setOnClickPendingIntent(R.id.btnPowerOff, buildTurnOffPendingIntent(context))
             }
         }
 
@@ -161,6 +221,18 @@ class TailscaleWidgetProvider : AppWidgetProvider() {
             return PendingIntent.getBroadcast(
                 context,
                 slot,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+        }
+
+        private fun buildTurnOffPendingIntent(context: Context): PendingIntent {
+            val intent = Intent(context, TailscaleWidgetProvider::class.java).apply {
+                action = ACTION_TURN_OFF
+            }
+            return PendingIntent.getBroadcast(
+                context,
+                REQUEST_CODE_OFF,
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
