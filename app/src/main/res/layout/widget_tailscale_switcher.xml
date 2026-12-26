@@ -2,11 +2,13 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:padding="2dp">
+    android:paddingStart="2dp"
+    android:paddingEnd="2dp">
 
     <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="match_parent"
+        android:layout_height="52dp"
+        android:layout_gravity="center"
         android:background="@drawable/widget_outer_bg"
         android:gravity="center_vertical"
         android:orientation="horizontal"
@@ -17,33 +19,43 @@
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
+            android:autoSizeMaxTextSize="13sp"
+            android:autoSizeMinTextSize="9.5sp"
+            android:autoSizeStepGranularity="0.5sp"
+            android:autoSizeTextType="uniform"
             android:background="@drawable/widget_pill_active"
             android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
             android:gravity="center"
+            android:includeFontPadding="false"
             android:maxLines="1"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
             android:text="@string/default_label_1"
             android:textColor="@color/widget_text_active"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+            android:textSize="12.5sp" />
 
         <TextView
             android:id="@+id/pillAccount2"
             android:layout_width="0dp"
             android:layout_height="match_parent"
-            android:layout_marginStart="4dp"
+            android:layout_marginStart="2dp"
             android:layout_weight="1"
+            android:autoSizeMaxTextSize="13sp"
+            android:autoSizeMinTextSize="9.5sp"
+            android:autoSizeStepGranularity="0.5sp"
+            android:autoSizeTextType="uniform"
             android:background="@drawable/widget_pill_inactive"
             android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
             android:gravity="center"
+            android:includeFontPadding="false"
             android:maxLines="1"
-            android:paddingStart="10dp"
-            android:paddingEnd="10dp"
+            android:paddingStart="6dp"
+            android:paddingEnd="6dp"
             android:text="@string/default_label_2"
             android:textColor="@color/widget_text_inactive"
-            android:textSize="13sp"
-            android:textStyle="bold" />
+            android:textSize="12.5sp" />
 
     </LinearLayout>
 </FrameLayout>

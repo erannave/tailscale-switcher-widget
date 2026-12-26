@@ -565,9 +565,9 @@ class TailscaleAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val TAG = "TailscaleSwitcher"
-        private const val INITIAL_DELAY_MS = 200L
-        private const val POLL_INTERVAL_MS = 250L
-        private const val ACTION_COOLDOWN_MS = 450L
+        private const val INITIAL_DELAY_MS = 120L
+        private const val POLL_INTERVAL_MS = 150L
+        private const val ACTION_COOLDOWN_MS = 300L
         private const val HOME_DELAY_MS = 450L
         private const val PASSIVE_SYNC_COOLDOWN_MS = 750L
         private const val MAX_NODES = 300

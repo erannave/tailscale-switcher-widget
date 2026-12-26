@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import android.widget.RemoteViews
 import android.widget.Toast
@@ -59,9 +60,7 @@ class TailscaleWidgetProvider : AppWidgetProvider() {
             return
         }
 
-        val launchIntent = context.packageManager.getLaunchIntentForPackage(
-            SwitcherPrefs.TAILSCALE_PACKAGE,
-        )
+        val launchIntent = buildTailscaleLaunchIntent(context)
         if (launchIntent == null) {
             Toast.makeText(
                 context,
@@ -85,6 +84,18 @@ class TailscaleWidgetProvider : AppWidgetProvider() {
             context.getString(R.string.switching_to, account.label),
             Toast.LENGTH_SHORT,
         ).show()
+    }
+
+    private fun buildTailscaleLaunchIntent(context: Context): Intent? {
+        val pm = context.packageManager
+        // Jump directly to Tailscale's Settings screen via its official deep link to skip 1 screen hop.
+        val settingsDeepLink = Intent(Intent.ACTION_VIEW, Uri.parse("tailscale://navigate/settings")).apply {
+            setPackage(SwitcherPrefs.TAILSCALE_PACKAGE)
+        }
+        if (settingsDeepLink.resolveActivity(pm) != null) {
+            return settingsDeepLink
+        }
+        return pm.getLaunchIntentForPackage(SwitcherPrefs.TAILSCALE_PACKAGE)
     }
 
     companion object {

@@ -15,10 +15,12 @@
     <color name="status_disabled">#B45309</color>
     <color name="status_disabled_bg">#FEF3C7</color>
 
-    <color name="widget_bg">#E9EEF5</color>
-    <color name="widget_border">#D1D9E6</color>
-    <color name="widget_pill_active">#2563EB</color>
+    <color name="widget_bg">#EBFFFFFF</color>
+    <color name="widget_border">#260F172A</color>
+    <color name="widget_pill_active_start">#3B82F6</color>
+    <color name="widget_pill_active_end">#2563EB</color>
+    <color name="widget_pill_active_stroke">#33FFFFFF</color>
     <color name="widget_pill_inactive">#00000000</color>
     <color name="widget_text_active">#FFFFFF</color>
-    <color name="widget_text_inactive">#374151</color>
+    <color name="widget_text_inactive">#475569</color>
 </resources>
